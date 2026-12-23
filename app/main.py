@@ -55,6 +55,12 @@ async def healthz():
     return {"status": "ok"}
 
 
+@app.post("/api/auth/verify")
+async def verify_pin(x_admin_pin: str | None = Header(default=None)):
+    _require_admin(x_admin_pin)
+    return {"authenticated": True}
+
+
 @app.get("/api/config")
 async def get_config():
     return {

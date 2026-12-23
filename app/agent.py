@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from google import genai
 from google.genai import types
 
@@ -62,15 +63,29 @@ def generate_response(message: str, history: list[dict] | None = None) -> dict:
         types.Content(role="user", parts=[types.Part.from_text(text=message)])
     )
 
-    response = client.models.generate_content(
-        model=GEMINI_MODEL,
-        contents=contents,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            response_mime_type="application/json",
-            temperature=0.2,
-        ),
-    )
+    last_err: Exception | None = None
+    response = None
+    for attempt in range(3):
+        try:
+            response = client.models.generate_content(
+                model=GEMINI_MODEL,
+                contents=contents,
+                config=types.GenerateContentConfig(
+                    system_instruction=SYSTEM_PROMPT,
+                    response_mime_type="application/json",
+                    temperature=0.2,
+                ),
+            )
+            break
+        except Exception as exc:
+            last_err = exc
+            err_str = str(exc)
+            if ("503" in err_str or "429" in err_str or "UNAVAILABLE" in err_str) and attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+            raise
+    if response is None and last_err is not None:
+        raise last_err
 
     raw_text = response.text or "{}"
     try:

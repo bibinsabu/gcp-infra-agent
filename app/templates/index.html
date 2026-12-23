@@ -7,20 +7,53 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <style>
-    pre { background: #0f172a; padding: 0.85rem; border-radius: 0.5rem; overflow-x: auto; font-size: 0.82rem; border: 1px solid #1e293b; }
+    pre { background: #090d16; padding: 0.9rem; border-radius: 0.65rem; overflow-x: auto; font-size: 0.8rem; border: 1px solid #1e293b; }
     code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
     .prose p { margin-bottom: 0.5rem; }
     .prose ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.5rem; }
+    @keyframes pulseDot { 0%, 80%, 100% { opacity: 0.25; } 40% { opacity: 1; } }
+    .dot-1 { animation: pulseDot 1.2s infinite 0s; }
+    .dot-2 { animation: pulseDot 1.2s infinite 0.2s; }
+    .dot-3 { animation: pulseDot 1.2s infinite 0.4s; }
   </style>
 </head>
-<body class="bg-slate-950 text-slate-100 h-screen flex flex-col">
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col antialiased">
 
-  <!-- Top Bar -->
-  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed top-4 right-4 z-50 space-y-2 max-w-sm w-full pointer-events-none"></div>
+
+  <!-- Custom Modal -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700/80 rounded-2xl shadow-2xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-start gap-3">
+        <div id="modalIcon" class="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M12 2a10 10 0 100 20 10 10 0 000-20z"/></svg>
+        </div>
+        <div class="flex-1">
+          <h3 id="modalTitle" class="text-sm font-semibold text-white">Confirm Action</h3>
+          <p id="modalBody" class="text-xs text-slate-300 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+      <div id="modalInputWrap" class="hidden">
+        <input id="modalInput" type="text" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500" />
+      </div>
+      <div id="modalListWrap" class="hidden max-h-48 overflow-y-auto bg-slate-950 border border-slate-800 rounded-xl p-3 text-xs font-mono text-slate-300 space-y-1"></div>
+      <div class="flex justify-end gap-2 pt-1">
+        <button id="modalCancelBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">Cancel</button>
+        <button id="modalConfirmBtn" class="px-3.5 py-1.5 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="border-b border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
     <div class="flex items-center gap-3">
-      <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-sm">TF</div>
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center font-bold text-sm shadow-lg shadow-indigo-500/20">TF</div>
       <div>
-        <h1 class="font-semibold text-sm sm:text-base leading-tight">GCP Infra Agent</h1>
+        <div class="flex items-center gap-2">
+          <h1 class="font-semibold text-sm sm:text-base text-white">GCP Infra Agent</h1>
+          <span class="hidden sm:inline-block text-[10px] font-medium uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">HITL Terraform</span>
+        </div>
         <p class="text-xs text-slate-400">
           Project: <span id="projectId" class="text-indigo-400 font-mono">loading...</span>
           · <span id="regionName" class="font-mono">us-central1</span>
@@ -29,55 +62,61 @@
     </div>
 
     <div class="flex items-center gap-2 flex-wrap">
-      <div class="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
-        <span class="text-slate-400">Managed:</span>
+      <button onclick="showManagedModal()" title="View active Terraform state resources"
+        class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs transition">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span class="text-slate-300">Managed:</span>
         <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
-      </div>
+      </button>
 
       <button id="destroyAllBtn" onclick="handleDestroy()"
-        class="hidden bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-300 text-xs px-2.5 py-1.5 rounded-lg transition">
+        class="hidden tf-action-btn bg-rose-600/15 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 text-xs font-medium px-3 py-1.5 rounded-xl transition disabled:opacity-40">
         Destroy All
       </button>
 
-      <div class="flex items-center gap-1.5">
+      <div id="pinUnlockedBadge" class="hidden items-center gap-2 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-3 py-1.5 text-xs text-emerald-300">
+        <span>Admin Unlocked</span>
+        <button onclick="lockAdmin()" class="text-slate-400 hover:text-white underline text-[11px]">Lock</button>
+      </div>
+
+      <form id="pinForm" onsubmit="verifyAndUnlock(event)" class="flex items-center gap-1.5">
         <input id="adminPinInput" type="password" placeholder="Admin PIN"
-          class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs w-28 focus:outline-none focus:border-indigo-500" />
-        <button onclick="savePin()" id="pinBtn"
-          class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs px-2.5 py-1 rounded-lg transition">
+          class="bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5 text-xs w-28 focus:outline-none focus:border-indigo-500 transition" />
+        <button type="submit" id="pinBtn"
+          class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-medium px-3 py-1.5 rounded-xl transition">
           Unlock
         </button>
-      </div>
+      </form>
     </div>
   </header>
 
-  <!-- Main Chat Area -->
+  <!-- Chat Area -->
   <main id="chatBox" class="flex-1 overflow-y-auto px-4 py-6 max-w-4xl w-full mx-auto space-y-5">
-    <!-- Empty / Welcome State -->
-    <div id="welcomeCard" class="bg-slate-900/70 border border-slate-800 rounded-xl p-5 space-y-4">
+    <div class="bg-gradient-to-br from-slate-900 to-slate-900/60 border border-slate-800 rounded-2xl p-5 space-y-4 shadow-xl">
       <div>
         <h2 class="text-base font-semibold text-white">Build Safe, Free-Tier GCP Infrastructure with Natural Language</h2>
-        <p class="text-sm text-slate-400 mt-1">
-          Describe what you need. I generate Terraform HCL, enforce a strict Free-Tier Policy Guardrail, and run real
-          <code class="text-indigo-300">terraform fmt</code> &amp; <code class="text-indigo-300">terraform validate</code>.
-          With an Admin PIN, you can also run <code class="text-emerald-300">plan</code>, <code class="text-emerald-300">apply</code>,
+        <p class="text-xs sm:text-sm text-slate-400 mt-1 leading-relaxed">
+          Describe what you want to deploy. The agent generates Terraform HCL, enforces the Free-Tier Policy Guardrail, and runs real
+          <code class="text-indigo-300">terraform fmt</code> &amp; <code class="text-indigo-300">validate</code>.
+          Unlock with Admin PIN to run <code class="text-emerald-300">plan</code>, <code class="text-emerald-300">apply</code>,
           <code class="text-rose-300">destroy</code>, or open a GitHub PR.
         </p>
       </div>
       <div class="flex flex-wrap gap-2">
         <button onclick="sendPrompt('Create a private GCS bucket with 30-day lifecycle auto-delete and uniform bucket-level access')"
-          class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition">
           Private GCS bucket (30d auto-delete)
         </button>
         <button onclick="sendPrompt('Create a Pub/Sub topic with a pull subscription and a dedicated service account')"
-          class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition">
           Pub/Sub topic + subscription + SA
         </button>
         <button onclick="sendPrompt('Create a minimal Cloud Run v2 hello-world service that scales to zero')"
-          class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
+          class="text-xs bg-slate-800/80 hover:bg-slate-700 border border-slate-700 rounded-full px-3.5 py-1.5 transition">
           Cloud Run v2 service (scale to 0)
         </button>
         <button onclick="sendPrompt('Create a GKE Kubernetes cluster with 3 nodes')"
-          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3 py-1.5 transition text-left">
+          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3.5 py-1.5 transition">
           Test Guardrail: GKE Cluster (Blocked)
         </button>
       </div>
@@ -85,10 +124,10 @@
   </main>
 
   <!-- Input Bar -->
-  <footer class="border-t border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3">
+  <footer class="border-t border-slate-800/90 bg-slate-900/90 backdrop-blur px-4 py-3">
     <form id="chatForm" onsubmit="handleSubmit(event)" class="max-w-4xl mx-auto flex gap-2">
       <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
-        class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+        class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 transition" />
       <button id="sendBtn" type="submit"
         class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-5 py-2.5 rounded-xl transition">
         Send
@@ -102,17 +141,155 @@
   const sendBtn = document.getElementById("sendBtn");
   let history = [];
   let latestFiles = null;
+  let managedResources = [];
   let adminPin = sessionStorage.getItem("adminPin") || "";
+  let isAdminUnlocked = false;
+  let tfBusy = false;
 
-  if (adminPin) {
-    document.getElementById("adminPinInput").value = adminPin;
-    document.getElementById("pinBtn").textContent = "Unlocked";
+  function showToast(msg, type = "info") {
+    const colors = {
+      success: "bg-emerald-950/95 border-emerald-500/40 text-emerald-200",
+      error: "bg-rose-950/95 border-rose-500/40 text-rose-200",
+      info: "bg-slate-900/95 border-slate-700 text-slate-200"
+    };
+    const el = document.createElement("div");
+    el.className = `pointer-events-auto border ${colors[type] || colors.info} rounded-xl px-4 py-2.5 text-xs shadow-xl transition-opacity duration-300`;
+    el.textContent = msg;
+    document.getElementById("toastContainer").appendChild(el);
+    setTimeout(() => { el.style.opacity = "0"; setTimeout(() => el.remove(), 300); }, 3500);
   }
 
-  function savePin() {
-    adminPin = document.getElementById("adminPinInput").value.trim();
-    sessionStorage.setItem("adminPin", adminPin);
-    document.getElementById("pinBtn").textContent = adminPin ? "Unlocked" : "Unlock";
+  function showModal({ title, body, confirmText = "Confirm", danger = false, inputDefault = null, listItems = null, infoOnly = false }) {
+    return new Promise((resolve) => {
+      const backdrop = document.getElementById("modalBackdrop");
+      const titleEl = document.getElementById("modalTitle");
+      const bodyEl = document.getElementById("modalBody");
+      const inputWrap = document.getElementById("modalInputWrap");
+      const inputEl = document.getElementById("modalInput");
+      const listWrap = document.getElementById("modalListWrap");
+      const cancelBtn = document.getElementById("modalCancelBtn");
+      const confirmBtn = document.getElementById("modalConfirmBtn");
+      const iconEl = document.getElementById("modalIcon");
+
+      titleEl.textContent = title;
+      bodyEl.textContent = body || "";
+      confirmBtn.textContent = confirmText;
+      confirmBtn.className = danger
+        ? "px-3.5 py-1.5 rounded-xl text-xs font-medium bg-rose-600 hover:bg-rose-500 text-white transition"
+        : "px-3.5 py-1.5 rounded-xl text-xs font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition";
+      iconEl.className = danger
+        ? "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-rose-500/20 text-rose-300 border border-rose-500/30"
+        : "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-indigo-500/20 text-indigo-300 border border-indigo-500/30";
+
+      if (inputDefault !== null) {
+        inputWrap.classList.remove("hidden");
+        inputEl.value = inputDefault;
+      } else {
+        inputWrap.classList.add("hidden");
+      }
+
+      if (listItems !== null) {
+        listWrap.classList.remove("hidden");
+        listWrap.innerHTML = listItems.length
+          ? listItems.map(r => `<div>• ${escapeHtml(r)}</div>`).join("")
+          : `<div class="text-slate-500">No managed resources in Terraform state.</div>`;
+      } else {
+        listWrap.classList.add("hidden");
+      }
+
+      cancelBtn.classList.toggle("hidden", infoOnly);
+      backdrop.classList.remove("hidden");
+      if (inputDefault !== null) inputEl.focus();
+
+      const cleanup = (val) => {
+        backdrop.classList.add("hidden");
+        confirmBtn.onclick = null;
+        cancelBtn.onclick = null;
+        resolve(val);
+      };
+
+      cancelBtn.onclick = () => cleanup(null);
+      confirmBtn.onclick = () => cleanup(inputDefault !== null ? inputEl.value.trim() : true);
+    });
+  }
+
+  function showManagedModal() {
+    showModal({
+      title: `Active Managed Resources (${managedResources.length})`,
+      body: "Resources currently tracked in remote GCS Terraform state:",
+      listItems: managedResources,
+      confirmText: "Close",
+      infoOnly: true
+    });
+  }
+
+  function setTfBusy(busy, activeBtn = null, busyLabel = "Running...") {
+    tfBusy = busy;
+    document.querySelectorAll(".tf-action-btn").forEach(btn => {
+      if (busy) {
+        btn.dataset.origDisabled = btn.disabled ? "1" : "0";
+        btn.disabled = true;
+      } else {
+        if (btn.dataset.origDisabled === "0") btn.disabled = false;
+      }
+    });
+    if (activeBtn) {
+      if (busy) {
+        activeBtn.dataset.origText = activeBtn.textContent;
+        activeBtn.textContent = busyLabel;
+      } else if (activeBtn.dataset.origText) {
+        activeBtn.textContent = activeBtn.dataset.origText;
+      }
+    }
+  }
+
+  function updateAdminUI(unlocked) {
+    isAdminUnlocked = unlocked;
+    document.getElementById("pinForm").classList.toggle("hidden", unlocked);
+    const badge = document.getElementById("pinUnlockedBadge");
+    badge.classList.toggle("hidden", !unlocked);
+    badge.classList.toggle("flex", unlocked);
+  }
+
+  async function verifyPinSilently(pin) {
+    if (!pin) return false;
+    try {
+      const res = await fetch("/api/auth/verify", { method: "POST", headers: { "X-Admin-Pin": pin } });
+      return res.ok;
+    } catch { return false; }
+  }
+
+  async function verifyAndUnlock(e) {
+    e.preventDefault();
+    const input = document.getElementById("adminPinInput");
+    const btn = document.getElementById("pinBtn");
+    const candidate = input.value.trim();
+    if (!candidate) return showToast("Please enter an Admin PIN.", "error");
+
+    btn.disabled = true;
+    btn.textContent = "Checking...";
+    const ok = await verifyPinSilently(candidate);
+    btn.disabled = false;
+    btn.textContent = "Unlock";
+
+    if (ok) {
+      adminPin = candidate;
+      sessionStorage.setItem("adminPin", adminPin);
+      updateAdminUI(true);
+      showToast("Admin mode unlocked.", "success");
+    } else {
+      input.classList.add("border-rose-500");
+      setTimeout(() => input.classList.remove("border-rose-500"), 1500);
+      showToast("Invalid Admin PIN.", "error");
+    }
+  }
+
+  function lockAdmin() {
+    adminPin = "";
+    sessionStorage.removeItem("adminPin");
+    document.getElementById("adminPinInput").value = "";
+    updateAdminUI(false);
+    showToast("Admin mode locked.", "info");
   }
 
   async function loadConfigAndState() {
@@ -123,17 +300,19 @@
 
       const st = await fetch("/api/state").then(r => r.json());
       updateStateCount(st.resources || []);
-    } catch (e) {
-      console.error(e);
-    }
+
+      if (adminPin) {
+        const ok = await verifyPinSilently(adminPin);
+        if (ok) updateAdminUI(true);
+        else { adminPin = ""; sessionStorage.removeItem("adminPin"); }
+      }
+    } catch (e) { console.error(e); }
   }
 
   function updateStateCount(resources) {
-    const count = resources.length;
-    document.getElementById("stateCount").textContent = count;
-    const btn = document.getElementById("destroyAllBtn");
-    if (count > 0) btn.classList.remove("hidden");
-    else btn.classList.add("hidden");
+    managedResources = resources;
+    document.getElementById("stateCount").textContent = resources.length;
+    document.getElementById("destroyAllBtn").classList.toggle("hidden", resources.length === 0);
   }
 
   function sendPrompt(text) {
@@ -144,17 +323,43 @@
   function appendUserBubble(text) {
     const div = document.createElement("div");
     div.className = "flex justify-end";
-    div.innerHTML = `<div class="bg-indigo-600 text-white text-sm rounded-2xl rounded-br-sm px-4 py-2.5 max-w-2xl">${escapeHtml(text)}</div>`;
+    div.innerHTML = `<div class="bg-indigo-600 text-white text-sm rounded-2xl rounded-br-sm px-4 py-2.5 max-w-2xl shadow-md">${escapeHtml(text)}</div>`;
     chatBox.appendChild(div);
     chatBox.scrollTop = chatBox.scrollHeight;
   }
 
+  function appendThinkingBubble() {
+    const div = document.createElement("div");
+    div.id = "thinkingBubble";
+    div.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 flex items-center gap-2 text-xs text-slate-400 w-fit";
+    div.innerHTML = `<span>Agent is designing Terraform</span><span class="dot-1">●</span><span class="dot-2">●</span><span class="dot-3">●</span>`;
+    chatBox.appendChild(div);
+    chatBox.scrollTop = chatBox.scrollHeight;
+    return div;
+  }
+
+  function copyCode(btn, codeText) {
+    navigator.clipboard.writeText(decodeURIComponent(codeText));
+    const orig = btn.textContent;
+    btn.textContent = "Copied!";
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  }
+
+  function switchTab(cardId, idx) {
+    document.querySelectorAll(`.${cardId}-tab`).forEach((b, i) => {
+      b.className = `${cardId}-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === idx ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}`;
+    });
+    document.querySelectorAll(`.${cardId}-pane`).forEach((p, i) => {
+      p.classList.toggle("hidden", i !== idx);
+    });
+  }
+
   function appendAgentCard(data) {
     const card = document.createElement("div");
-    card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3";
+    card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-3 shadow-lg";
 
     const costBadge = data.estimated_cost
-      ? `<span class="text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">${escapeHtml(data.estimated_cost)}</span>`
+      ? `<span class="text-[11px] bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2.5 py-0.5 rounded-full">${escapeHtml(data.estimated_cost)}</span>`
       : "";
 
     let html = `
@@ -167,18 +372,15 @@
 
     if (data.guardrail) {
       const g = data.guardrail;
-      const gClass = g.passed
-        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-        : "bg-rose-500/10 border-rose-500/30 text-rose-300";
-      const gTitle = g.passed ? "Guardrail Passed" : "Guardrail Blocked";
+      const gClass = g.passed ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-rose-500/10 border-rose-500/30 text-rose-300";
       const details = [
-        ...(g.errors || []).map(e => `<li>❌ ${escapeHtml(e)}</li>`),
-        ...(g.warnings || []).map(w => `<li>⚠️ ${escapeHtml(w)}</li>`),
+        ...(g.errors || []).map(e => `<li>• ${escapeHtml(e)}</li>`),
+        ...(g.warnings || []).map(w => `<li>• ${escapeHtml(w)}</li>`),
         ...(g.resources_found || []).map(r => `<li>• <code>${escapeHtml(r)}</code></li>`)
       ].join("");
       html += `
         <div class="border ${gClass} rounded-xl p-3 text-xs space-y-1">
-          <div class="font-semibold">${gTitle}</div>
+          <div class="font-semibold">${g.passed ? "Guardrail Passed" : "Guardrail Blocked"}</div>
           <ul class="space-y-0.5">${details}</ul>
         </div>
       `;
@@ -186,14 +388,10 @@
 
     if (data.validation) {
       const v = data.validation;
-      const vClass = v.valid
-        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
-        : "bg-amber-500/10 border-amber-500/30 text-amber-300";
+      const vClass = v.valid ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300" : "bg-amber-500/10 border-amber-500/30 text-amber-300";
       html += `
         <details class="border ${vClass} rounded-xl p-3 text-xs">
-          <summary class="cursor-pointer font-semibold">
-            terraform validate: ${v.valid ? "Valid" : "Failed"}
-          </summary>
+          <summary class="cursor-pointer font-semibold">terraform validate: ${v.valid ? "Valid" : "Failed"}</summary>
           <pre class="mt-2 text-slate-300">${escapeHtml(v.output || "")}</pre>
         </details>
       `;
@@ -201,33 +399,40 @@
 
     if (data.files && Object.keys(data.files).length > 0) {
       latestFiles = data.files;
-      const fileBlocks = Object.entries(data.files).map(([name, code]) => `
-        <div class="space-y-1">
-          <div class="text-xs font-mono text-slate-400">${escapeHtml(name)}</div>
+      const cardId = "card-" + Date.now();
+      const entries = Object.entries(data.files);
+      const tabs = entries.map(([name], i) => `
+        <button onclick="switchTab('${cardId}', ${i})" class="${cardId}-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === 0 ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}">${escapeHtml(name)}</button>
+      `).join("");
+      const panes = entries.map(([, code], i) => `
+        <div class="${cardId}-pane relative ${i === 0 ? "" : "hidden"}">
+          <button onclick="copyCode(this, '${encodeURIComponent(code)}')" class="absolute top-2 right-2 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300 px-2 py-1 rounded-md transition">Copy</button>
           <pre><code class="text-slate-200">${escapeHtml(code)}</code></pre>
         </div>
       `).join("");
 
-      const cardId = "card-" + Date.now();
       const canAct = data.guardrail && data.guardrail.passed && data.validation && data.validation.valid;
 
       html += `
-        <div class="space-y-2">${fileBlocks}</div>
+        <div class="rounded-xl border border-slate-800 bg-slate-950/60 overflow-hidden">
+          <div class="flex gap-1 px-2 pt-2 border-b border-slate-800 bg-slate-900/50">${tabs}</div>
+          <div class="p-2">${panes}</div>
+        </div>
         <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2 items-center">
-          <button onclick="runPlan('${cardId}')" ${canAct ? "" : "disabled"}
-            class="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
-            1. Run Plan (Admin)
+          <button onclick="runPlan('${cardId}', this)" ${canAct ? "" : "disabled"}
+            class="tf-action-btn bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+            1. Run Plan
           </button>
-          <button onclick="runApply('${cardId}')" ${canAct ? "" : "disabled"}
-            class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
-            2. Apply (Admin)
+          <button onclick="runApply('${cardId}', this)" ${canAct ? "" : "disabled"}
+            class="tf-action-btn bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+            2. Apply
           </button>
-          <button onclick="openPR('${cardId}')" ${canAct ? "" : "disabled"}
-            class="bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
-            Open GitHub PR (Admin)
+          <button onclick="openPR('${cardId}', this)" ${canAct ? "" : "disabled"}
+            class="tf-action-btn bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
+            Open GitHub PR
           </button>
-          <button onclick="handleDestroy('${cardId}')"
-            class="bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+          <button onclick="handleDestroy('${cardId}', this)"
+            class="tf-action-btn bg-rose-600/80 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-medium px-3.5 py-1.5 rounded-xl transition">
             Destroy
           </button>
         </div>
@@ -245,74 +450,131 @@
     if (!el) return;
     el.classList.remove("hidden");
     el.innerHTML = `
-      <div class="border ${isError ? "border-rose-500/40 bg-rose-950/30" : "border-slate-700 bg-slate-950"} rounded-xl p-3 space-y-1">
+      <div class="border ${isError ? "border-rose-500/40 bg-rose-950/30" : "border-slate-700 bg-slate-950"} rounded-xl p-3 space-y-1.5">
         <div class="font-semibold ${isError ? "text-rose-300" : "text-sky-300"}">${escapeHtml(title)}</div>
         <pre class="text-slate-300 max-h-72 overflow-y-auto">${escapeHtml(text)}</pre>
       </div>
     `;
   }
 
-  async function runPlan(cardId) {
-    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
-    showActionOutput(cardId, "Running terraform plan...", "Please wait...");
-    const res = await fetch("/api/plan", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
-      body: JSON.stringify({ files: latestFiles })
-    });
-    const data = await res.json();
-    if (!res.ok) return showActionOutput(cardId, "Plan Error", data.detail || "Unauthorized", true);
-    showActionOutput(cardId, data.success ? "Terraform Plan Output" : "Plan Failed", data.output, !data.success);
-  }
-
-  async function runApply(cardId) {
-    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
-    if (!confirm("Apply this Terraform configuration to your GCP project?")) return;
-    showActionOutput(cardId, "Running terraform apply...", "Provisioning resources...");
-    const res = await fetch("/api/apply", {
-      method: "POST",
-      headers: { "X-Admin-Pin": adminPin }
-    });
-    const data = await res.json();
-    if (!res.ok) return showActionOutput(cardId, "Apply Error", data.detail || "Unauthorized", true);
-    updateStateCount(data.resources || []);
-    showActionOutput(cardId, data.success ? "Apply Succeeded" : "Apply Failed", data.output, !data.success);
-  }
-
-  async function handleDestroy(cardId = null) {
-    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
-    if (!confirm("Destroy all agent-managed resources in Terraform state?")) return;
-    if (cardId) showActionOutput(cardId, "Running terraform destroy...", "Tearing down resources...");
-    const res = await fetch("/api/destroy", {
-      method: "POST",
-      headers: { "X-Admin-Pin": adminPin }
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      if (cardId) showActionOutput(cardId, "Destroy Error", data.detail || "Unauthorized", true);
-      else alert(data.detail || "Destroy failed");
-      return;
+  function ensureAdmin() {
+    if (!isAdminUnlocked || !adminPin) {
+      showToast("Unlock with your Admin PIN in the top bar first.", "error");
+      document.getElementById("adminPinInput").focus();
+      return false;
     }
-    updateStateCount(data.resources || []);
-    if (cardId) showActionOutput(cardId, data.success ? "Destroy Succeeded" : "Destroy Failed", data.output, !data.success);
-    else alert(data.success ? "All managed resources destroyed." : "Destroy failed: " + data.output);
+    return true;
   }
 
-  async function openPR(cardId) {
-    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
-    const title = prompt("Short title for the Pull Request:", "Add generated GCP resources");
+  async function runPlan(cardId, btn) {
+    if (!ensureAdmin() || tfBusy) return;
+    setTfBusy(true, btn, "Planning...");
+    showActionOutput(cardId, "Running terraform plan...", "Initializing remote state and computing diff...");
+    try {
+      const res = await fetch("/api/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
+        body: JSON.stringify({ files: latestFiles })
+      });
+      const data = await res.json();
+      if (!res.ok) showActionOutput(cardId, "Plan Error", data.detail || "Unauthorized", true);
+      else showActionOutput(cardId, data.success ? "Terraform Plan Output" : "Plan Failed", data.output, !data.success);
+    } finally {
+      setTfBusy(false, btn);
+    }
+  }
+
+  async function runApply(cardId, btn) {
+    if (!ensureAdmin() || tfBusy) return;
+    const ok = await showModal({
+      title: "Apply Terraform Configuration?",
+      body: "This will provision the planned resources in your GCP project (gen-lang-client-0518948364).",
+      confirmText: "Yes, Apply"
+    });
+    if (!ok) return;
+
+    setTfBusy(true, btn, "Applying...");
+    showActionOutput(cardId, "Running terraform apply...", "Provisioning resources in GCP...");
+    try {
+      const res = await fetch("/api/apply", {
+        method: "POST",
+        headers: { "X-Admin-Pin": adminPin }
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showActionOutput(cardId, "Apply Error", data.detail || "Unauthorized", true);
+        showToast("Apply failed.", "error");
+      } else {
+        updateStateCount(data.resources || []);
+        showActionOutput(cardId, data.success ? "Apply Succeeded" : "Apply Failed", data.output, !data.success);
+        showToast(data.success ? "Terraform apply succeeded." : "Terraform apply failed.", data.success ? "success" : "error");
+      }
+    } finally {
+      setTfBusy(false, btn);
+    }
+  }
+
+  async function handleDestroy(cardId = null, btn = null) {
+    if (!ensureAdmin() || tfBusy) return;
+    const ok = await showModal({
+      title: "Destroy Managed Resources?",
+      body: "This will run `terraform destroy` on all resources currently tracked in remote GCS state.",
+      confirmText: "Yes, Destroy All",
+      danger: true
+    });
+    if (!ok) return;
+
+    const activeBtn = btn || document.getElementById("destroyAllBtn");
+    setTfBusy(true, activeBtn, "Destroying...");
+    if (cardId) showActionOutput(cardId, "Running terraform destroy...", "Tearing down managed resources...");
+    try {
+      const res = await fetch("/api/destroy", {
+        method: "POST",
+        headers: { "X-Admin-Pin": adminPin }
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (cardId) showActionOutput(cardId, "Destroy Error", data.detail || "Unauthorized", true);
+        showToast(data.detail || "Destroy failed.", "error");
+      } else {
+        updateStateCount(data.resources || []);
+        if (cardId) showActionOutput(cardId, data.success ? "Destroy Succeeded" : "Destroy Failed", data.output, !data.success);
+        showToast(data.success ? "All managed resources destroyed." : "Destroy failed.", data.success ? "success" : "error");
+      }
+    } finally {
+      setTfBusy(false, activeBtn);
+    }
+  }
+
+  async function openPR(cardId, btn) {
+    if (!ensureAdmin() || tfBusy) return;
+    const title = await showModal({
+      title: "Open GitHub Pull Request",
+      body: "Enter a short title for the Pull Request:",
+      confirmText: "Create PR",
+      inputDefault: "Add generated GCP resources"
+    });
     if (!title) return;
+
+    setTfBusy(true, btn, "Creating PR...");
     showActionOutput(cardId, "Opening GitHub PR...", "Committing files and creating Pull Request...");
-    const res = await fetch("/api/pr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
-      body: JSON.stringify({ files: latestFiles, title, description: "Generated via GCP Infra Agent." })
-    });
-    const data = await res.json();
-    if (!res.ok || !data.success) {
-      return showActionOutput(cardId, "GitHub PR Error", data.detail || data.error || "Failed", true);
+    try {
+      const res = await fetch("/api/pr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
+        body: JSON.stringify({ files: latestFiles, title, description: "Generated via GCP Infra Agent." })
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        showActionOutput(cardId, "GitHub PR Error", data.detail || data.error || "Failed", true);
+        showToast("Failed to create GitHub PR.", "error");
+      } else {
+        showActionOutput(cardId, "Pull Request Created!", `PR #${data.pr_number}: ${data.pr_url}\nBranch: ${data.branch}`);
+        showToast(`Opened PR #${data.pr_number}!`, "success");
+      }
+    } finally {
+      setTfBusy(false, btn);
     }
-    showActionOutput(cardId, "Pull Request Created!", `PR #${data.pr_number}: ${data.pr_url}\nBranch: ${data.branch}`);
   }
 
   async function handleSubmit(e) {
@@ -324,6 +586,7 @@
     appendUserBubble(text);
     sendBtn.disabled = true;
     sendBtn.textContent = "Thinking...";
+    const thinking = appendThinkingBubble();
 
     try {
       const res = await fetch("/api/chat", {
@@ -332,12 +595,14 @@
         body: JSON.stringify({ message: text, history })
       });
       const data = await res.json();
+      thinking.remove();
       if (!res.ok) throw new Error(data.detail || "Request failed");
 
       history.push({ role: "user", text });
       history.push({ role: "model", text: data.explanation });
       appendAgentCard(data);
     } catch (err) {
+      thinking.remove();
       appendAgentCard({ explanation: `**Error:** ${err.message}` });
     } finally {
       sendBtn.disabled = false;
