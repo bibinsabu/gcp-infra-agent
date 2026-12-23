@@ -168,8 +168,20 @@ def destroy() -> dict:
 
 def list_state() -> list[str]:
     """Return resources currently tracked in Terraform state."""
-    if not WORKSPACE_DIR.exists():
+    if TF_STATE_BUCKET and not (WORKSPACE_DIR / ".terraform").exists():
+        WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
+        (WORKSPACE_DIR / "provider.tf").write_text(_provider_tf(), encoding="utf-8")
+        (WORKSPACE_DIR / "backend.tf").write_text(_backend_tf(), encoding="utf-8")
+        init_code, _ = _run_tf(
+            ["init", "-reconfigure", "-no-color", "-input=false"],
+            cwd=WORKSPACE_DIR,
+            timeout=120,
+        )
+        if init_code != 0:
+            return []
+    elif not WORKSPACE_DIR.exists():
         return []
+
     code, out = _run_tf(["state", "list"], cwd=WORKSPACE_DIR, timeout=30)
     if code != 0 or not out:
         return []
