@@ -9,7 +9,7 @@ from google.genai import types
 
 from guardrail import ALLOWED_RESOURCES
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GCP_PROJECT_ID = os.getenv("GCP_PROJECT_ID", "gen-lang-client-0518948364")
 GCP_REGION = os.getenv("GCP_REGION", "us-central1")
 
