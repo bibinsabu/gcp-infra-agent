@@ -28,6 +28,33 @@ Cloud Run (FastAPI + Terraform CLI + Pre-warmed Google Provider Cache)
 
 ---
 
+## Projects & API Keys
+
+| Component | Project / Scope | Purpose |
+| :--- | :--- | :--- |
+| **GCP Infra Project** | `gen-lang-client-0518948364` (billing linked) | Hosts Cloud Run, Artifact Registry, Secret Manager, GCS state bucket, and agent-managed demo resources. |
+| **Gemini API Key (AI Studio)** | `gen-lang-client-0381395692` (**unbilled Free Tier**) | Created in [Google AI Studio](https://aistudio.google.com/apikey) in a separate unbilled project so `gemini-3.5-flash-lite` stays on the **Free Tier** (avoids `402` prepayment errors on billed projects). Stored in Secret Manager as `gemini-api-key`. |
+| **GitHub Fine-Grained PAT** | `bibinsabu/gcp-infra-agent` only | Scoped to this single repo with `Contents: Read & write`, `Pull requests: Read & write`, and `Metadata: Read-only`. Stored in Secret Manager as `github-token`. |
+
+---
+
+## Terraform-Provisioned Resources (`terraform/`)
+
+Running `terraform apply -var="deploy_cloud_run=true"` provisions **23 resources**:
+
+| Resource | Name / Count | Purpose |
+| :--- | :--- | :--- |
+| `google_project_service` | 8 APIs | Enables `run`, `artifactregistry`, `secretmanager`, `iam`, `pubsub`, `cloudscheduler`, `cloudbuild`, `cloudresourcemanager`. |
+| `google_artifact_registry_repository` | `gcp-infra-agent` | Docker repository in `us-central1` for the agent container image. |
+| `google_storage_bucket` | `gen-lang-client-0518948364-tf-agent-state` | Remote GCS Terraform state bucket (`uniform_bucket_level_access = true`, `force_destroy = true`, versioning enabled). |
+| `google_service_account` | `gcp-infra-agent-sa` | Dedicated service account attached to Cloud Run. |
+| `google_project_iam_member` | 7 scoped roles | `storage.admin`, `pubsub.admin`, `run.admin`, `iam.serviceAccountAdmin`, `cloudscheduler.admin`, `secretmanager.secretAccessor`, `viewer`. |
+| `google_secret_manager_secret` | 3 secrets | `gemini-api-key`, `admin-pin`, `github-token`. |
+| `google_cloud_run_v2_service` | `gcp-infra-agent` | Serverless web UI + FastAPI + Terraform CLI (`min_instance_count = 0`, `max_instance_count = 2`, 1 vCPU, 1 GiB). |
+| `google_cloud_run_v2_service_iam_member` | `allUsers` (`roles/run.invoker`) | Makes the UI publicly accessible while write actions stay gated behind `ADMIN_PIN`. |
+
+---
+
 ## Quick Start (Local Development)
 
 ```bash
@@ -70,6 +97,7 @@ echo -n "YOUR_CHOSEN_ADMIN_PIN" | gcloud secrets versions add admin-pin --data-f
 # Optional (needed for "Open GitHub PR" button; use a placeholder if skipping GitHub PRs):
 echo -n "YOUR_GITHUB_PAT" | gcloud secrets versions add github-token --data-file=-
 ```
+*(On Windows `cmd.exe`, use `<nul set /p="VALUE"| gcloud secrets versions add ... --data-file=-` to avoid trailing newlines.)*
 
 ### 4. Build & Push the Container Image
 ```bash
