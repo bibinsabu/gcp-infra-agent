@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GCP Infra Agent — AI Terraform Architect</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    pre { background: #0f172a; padding: 0.85rem; border-radius: 0.5rem; overflow-x: auto; font-size: 0.82rem; border: 1px solid #1e293b; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .prose p { margin-bottom: 0.5rem; }
+    .prose ul { list-style: disc; padding-left: 1.25rem; margin-bottom: 0.5rem; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col">
+
+  <!-- Top Bar -->
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-sm">TF</div>
+      <div>
+        <h1 class="font-semibold text-sm sm:text-base leading-tight">GCP Infra Agent</h1>
+        <p class="text-xs text-slate-400">
+          Project: <span id="projectId" class="text-indigo-400 font-mono">loading...</span>
+          · <span id="regionName" class="font-mono">us-central1</span>
+        </p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2 flex-wrap">
+      <div class="flex items-center gap-1.5 bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+        <span class="text-slate-400">Managed:</span>
+        <span id="stateCount" class="font-mono font-semibold text-emerald-400">0</span>
+      </div>
+
+      <button id="destroyAllBtn" onclick="handleDestroy()"
+        class="hidden bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-300 text-xs px-2.5 py-1.5 rounded-lg transition">
+        Destroy All
+      </button>
+
+      <div class="flex items-center gap-1.5">
+        <input id="adminPinInput" type="password" placeholder="Admin PIN"
+          class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs w-28 focus:outline-none focus:border-indigo-500" />
+        <button onclick="savePin()" id="pinBtn"
+          class="bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs px-2.5 py-1 rounded-lg transition">
+          Unlock
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Chat Area -->
+  <main id="chatBox" class="flex-1 overflow-y-auto px-4 py-6 max-w-4xl w-full mx-auto space-y-5">
+    <!-- Empty / Welcome State -->
+    <div id="welcomeCard" class="bg-slate-900/70 border border-slate-800 rounded-xl p-5 space-y-4">
+      <div>
+        <h2 class="text-base font-semibold text-white">Build Safe, Free-Tier GCP Infrastructure with Natural Language</h2>
+        <p class="text-sm text-slate-400 mt-1">
+          Describe what you need. I generate Terraform HCL, enforce a strict Free-Tier Policy Guardrail, and run real
+          <code class="text-indigo-300">terraform fmt</code> &amp; <code class="text-indigo-300">terraform validate</code>.
+          With an Admin PIN, you can also run <code class="text-emerald-300">plan</code>, <code class="text-emerald-300">apply</code>,
+          <code class="text-rose-300">destroy</code>, or open a GitHub PR.
+        </p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="sendPrompt('Create a private GCS bucket with 30-day lifecycle auto-delete and uniform bucket-level access')"
+          class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
+          Private GCS bucket (30d auto-delete)
+        </button>
+        <button onclick="sendPrompt('Create a Pub/Sub topic with a pull subscription and a dedicated service account')"
+          class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
+          Pub/Sub topic + subscription + SA
+        </button>
+        <button onclick="sendPrompt('Create a minimal Cloud Run v2 hello-world service that scales to zero')"
+          class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-full px-3 py-1.5 transition text-left">
+          Cloud Run v2 service (scale to 0)
+        </button>
+        <button onclick="sendPrompt('Create a GKE Kubernetes cluster with 3 nodes')"
+          class="text-xs bg-amber-950/50 hover:bg-amber-900/50 border border-amber-700/50 text-amber-200 rounded-full px-3 py-1.5 transition text-left">
+          Test Guardrail: GKE Cluster (Blocked)
+        </button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Input Bar -->
+  <footer class="border-t border-slate-800 bg-slate-900/80 backdrop-blur px-4 py-3">
+    <form id="chatForm" onsubmit="handleSubmit(event)" class="max-w-4xl mx-auto flex gap-2">
+      <input id="msgInput" type="text" placeholder="Describe the GCP infrastructure you want to build..."
+        class="flex-1 bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500" />
+      <button id="sendBtn" type="submit"
+        class="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-medium text-sm px-5 py-2.5 rounded-xl transition">
+        Send
+      </button>
+    </form>
+  </footer>
+
+<script>
+  const chatBox = document.getElementById("chatBox");
+  const msgInput = document.getElementById("msgInput");
+  const sendBtn = document.getElementById("sendBtn");
+  let history = [];
+  let latestFiles = null;
+  let adminPin = sessionStorage.getItem("adminPin") || "";
+
+  if (adminPin) {
+    document.getElementById("adminPinInput").value = adminPin;
+    document.getElementById("pinBtn").textContent = "Unlocked";
+  }
+
+  function savePin() {
+    adminPin = document.getElementById("adminPinInput").value.trim();
+    sessionStorage.setItem("adminPin", adminPin);
+    document.getElementById("pinBtn").textContent = adminPin ? "Unlocked" : "Unlock";
+  }
+
+  async function loadConfigAndState() {
+    try {
+      const cfg = await fetch("/api/config").then(r => r.json());
+      document.getElementById("projectId").textContent = cfg.project_id;
+      document.getElementById("regionName").textContent = cfg.region;
+
+      const st = await fetch("/api/state").then(r => r.json());
+      updateStateCount(st.resources || []);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  function updateStateCount(resources) {
+    const count = resources.length;
+    document.getElementById("stateCount").textContent = count;
+    const btn = document.getElementById("destroyAllBtn");
+    if (count > 0) btn.classList.remove("hidden");
+    else btn.classList.add("hidden");
+  }
+
+  function sendPrompt(text) {
+    msgInput.value = text;
+    handleSubmit(new Event("submit"));
+  }
+
+  function appendUserBubble(text) {
+    const div = document.createElement("div");
+    div.className = "flex justify-end";
+    div.innerHTML = `<div class="bg-indigo-600 text-white text-sm rounded-2xl rounded-br-sm px-4 py-2.5 max-w-2xl">${escapeHtml(text)}</div>`;
+    chatBox.appendChild(div);
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+
+  function appendAgentCard(data) {
+    const card = document.createElement("div");
+    card.className = "bg-slate-900 border border-slate-800 rounded-2xl p-4 space-y-3";
+
+    const costBadge = data.estimated_cost
+      ? `<span class="text-xs bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">${escapeHtml(data.estimated_cost)}</span>`
+      : "";
+
+    let html = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold uppercase tracking-wider text-indigo-400">Infra Agent</span>
+        ${costBadge}
+      </div>
+      <div class="prose prose-invert text-sm text-slate-200 max-w-none">${marked.parse(data.explanation || "")}</div>
+    `;
+
+    if (data.guardrail) {
+      const g = data.guardrail;
+      const gClass = g.passed
+        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+        : "bg-rose-500/10 border-rose-500/30 text-rose-300";
+      const gTitle = g.passed ? "Guardrail Passed" : "Guardrail Blocked";
+      const details = [
+        ...(g.errors || []).map(e => `<li>❌ ${escapeHtml(e)}</li>`),
+        ...(g.warnings || []).map(w => `<li>⚠️ ${escapeHtml(w)}</li>`),
+        ...(g.resources_found || []).map(r => `<li>• <code>${escapeHtml(r)}</code></li>`)
+      ].join("");
+      html += `
+        <div class="border ${gClass} rounded-xl p-3 text-xs space-y-1">
+          <div class="font-semibold">${gTitle}</div>
+          <ul class="space-y-0.5">${details}</ul>
+        </div>
+      `;
+    }
+
+    if (data.validation) {
+      const v = data.validation;
+      const vClass = v.valid
+        ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+        : "bg-amber-500/10 border-amber-500/30 text-amber-300";
+      html += `
+        <details class="border ${vClass} rounded-xl p-3 text-xs">
+          <summary class="cursor-pointer font-semibold">
+            terraform validate: ${v.valid ? "Valid" : "Failed"}
+          </summary>
+          <pre class="mt-2 text-slate-300">${escapeHtml(v.output || "")}</pre>
+        </details>
+      `;
+    }
+
+    if (data.files && Object.keys(data.files).length > 0) {
+      latestFiles = data.files;
+      const fileBlocks = Object.entries(data.files).map(([name, code]) => `
+        <div class="space-y-1">
+          <div class="text-xs font-mono text-slate-400">${escapeHtml(name)}</div>
+          <pre><code class="text-slate-200">${escapeHtml(code)}</code></pre>
+        </div>
+      `).join("");
+
+      const cardId = "card-" + Date.now();
+      const canAct = data.guardrail && data.guardrail.passed && data.validation && data.validation.valid;
+
+      html += `
+        <div class="space-y-2">${fileBlocks}</div>
+        <div class="pt-2 border-t border-slate-800 flex flex-wrap gap-2 items-center">
+          <button onclick="runPlan('${cardId}')" ${canAct ? "" : "disabled"}
+            class="bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+            1. Run Plan (Admin)
+          </button>
+          <button onclick="runApply('${cardId}')" ${canAct ? "" : "disabled"}
+            class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+            2. Apply (Admin)
+          </button>
+          <button onclick="openPR('${cardId}')" ${canAct ? "" : "disabled"}
+            class="bg-violet-600 hover:bg-violet-500 disabled:opacity-40 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+            Open GitHub PR (Admin)
+          </button>
+          <button onclick="handleDestroy('${cardId}')"
+            class="bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-medium px-3 py-1.5 rounded-lg transition">
+            Destroy
+          </button>
+        </div>
+        <div id="${cardId}-output" class="hidden text-xs"></div>
+      `;
+    }
+
+    card.innerHTML = html;
+    chatBox.appendChild(card);
+    chatBox.scrollTop = chatBox.scrollHeight;
+  }
+
+  function showActionOutput(cardId, title, text, isError = false) {
+    const el = document.getElementById(`${cardId}-output`);
+    if (!el) return;
+    el.classList.remove("hidden");
+    el.innerHTML = `
+      <div class="border ${isError ? "border-rose-500/40 bg-rose-950/30" : "border-slate-700 bg-slate-950"} rounded-xl p-3 space-y-1">
+        <div class="font-semibold ${isError ? "text-rose-300" : "text-sky-300"}">${escapeHtml(title)}</div>
+        <pre class="text-slate-300 max-h-72 overflow-y-auto">${escapeHtml(text)}</pre>
+      </div>
+    `;
+  }
+
+  async function runPlan(cardId) {
+    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
+    showActionOutput(cardId, "Running terraform plan...", "Please wait...");
+    const res = await fetch("/api/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
+      body: JSON.stringify({ files: latestFiles })
+    });
+    const data = await res.json();
+    if (!res.ok) return showActionOutput(cardId, "Plan Error", data.detail || "Unauthorized", true);
+    showActionOutput(cardId, data.success ? "Terraform Plan Output" : "Plan Failed", data.output, !data.success);
+  }
+
+  async function runApply(cardId) {
+    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
+    if (!confirm("Apply this Terraform configuration to your GCP project?")) return;
+    showActionOutput(cardId, "Running terraform apply...", "Provisioning resources...");
+    const res = await fetch("/api/apply", {
+      method: "POST",
+      headers: { "X-Admin-Pin": adminPin }
+    });
+    const data = await res.json();
+    if (!res.ok) return showActionOutput(cardId, "Apply Error", data.detail || "Unauthorized", true);
+    updateStateCount(data.resources || []);
+    showActionOutput(cardId, data.success ? "Apply Succeeded" : "Apply Failed", data.output, !data.success);
+  }
+
+  async function handleDestroy(cardId = null) {
+    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
+    if (!confirm("Destroy all agent-managed resources in Terraform state?")) return;
+    if (cardId) showActionOutput(cardId, "Running terraform destroy...", "Tearing down resources...");
+    const res = await fetch("/api/destroy", {
+      method: "POST",
+      headers: { "X-Admin-Pin": adminPin }
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      if (cardId) showActionOutput(cardId, "Destroy Error", data.detail || "Unauthorized", true);
+      else alert(data.detail || "Destroy failed");
+      return;
+    }
+    updateStateCount(data.resources || []);
+    if (cardId) showActionOutput(cardId, data.success ? "Destroy Succeeded" : "Destroy Failed", data.output, !data.success);
+    else alert(data.success ? "All managed resources destroyed." : "Destroy failed: " + data.output);
+  }
+
+  async function openPR(cardId) {
+    if (!adminPin) return alert("Enter Admin PIN in the top bar first.");
+    const title = prompt("Short title for the Pull Request:", "Add generated GCP resources");
+    if (!title) return;
+    showActionOutput(cardId, "Opening GitHub PR...", "Committing files and creating Pull Request...");
+    const res = await fetch("/api/pr", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
+      body: JSON.stringify({ files: latestFiles, title, description: "Generated via GCP Infra Agent." })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      return showActionOutput(cardId, "GitHub PR Error", data.detail || data.error || "Failed", true);
+    }
+    showActionOutput(cardId, "Pull Request Created!", `PR #${data.pr_number}: ${data.pr_url}\nBranch: ${data.branch}`);
+  }
+
+  async function handleSubmit(e) {
+    e.preventDefault();
+    const text = msgInput.value.trim();
+    if (!text) return;
+
+    msgInput.value = "";
+    appendUserBubble(text);
+    sendBtn.disabled = true;
+    sendBtn.textContent = "Thinking...";
+
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text, history })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Request failed");
+
+      history.push({ role: "user", text });
+      history.push({ role: "model", text: data.explanation });
+      appendAgentCard(data);
+    } catch (err) {
+      appendAgentCard({ explanation: `**Error:** ${err.message}` });
+    } finally {
+      sendBtn.disabled = false;
+      sendBtn.textContent = "Send";
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;")
+      .replaceAll('"', "&quot;");
+  }
+
+  loadConfigAndState();
+</script>
+</body>
+</html>
