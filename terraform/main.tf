@@ -97,6 +97,10 @@ resource "google_cloud_run_v2_service" "agent" {
         value = var.github_repo
       }
       env {
+        name  = "GEMINI_MODEL"
+        value = "gemini-3.5-flash-lite"
+      }
+      env {
         name = "GEMINI_API_KEY"
         value_source {
           secret_key_ref {
