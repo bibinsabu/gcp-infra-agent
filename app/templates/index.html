@@ -141,6 +141,7 @@
   const sendBtn = document.getElementById("sendBtn");
   let history = [];
   let latestFiles = null;
+  const cardMeta = {};
   let managedResources = [];
   let adminPin = sessionStorage.getItem("adminPin") || "";
   let isAdminUnlocked = false;
@@ -400,6 +401,12 @@
     if (data.files && Object.keys(data.files).length > 0) {
       latestFiles = data.files;
       const cardId = "card-" + Date.now();
+      cardMeta[cardId] = {
+        files: data.files,
+        resources: (data.guardrail && data.guardrail.resources_found) || [],
+        explanation: data.explanation || "",
+        estimatedCost: data.estimated_cost || ""
+      };
       const entries = Object.entries(data.files);
       const tabs = entries.map(([name], i) => `
         <button onclick="switchTab('${cardId}', ${i})" class="${cardId}-tab text-xs font-mono px-3 py-1.5 rounded-t-lg transition ${i === 0 ? "bg-slate-800 text-indigo-300 border-b-2 border-indigo-400" : "text-slate-400 hover:text-slate-200"}">${escapeHtml(name)}</button>
@@ -546,15 +553,29 @@
     }
   }
 
+  function buildDefaultPrTitle(resources) {
+    if (!resources || !resources.length) return "Add generated GCP infrastructure";
+    const labels = [...new Set(resources.map(r => r.split(".")[0].replace(/^google_/, "").replaceAll("_", " ")))];
+    const shown = labels.slice(0, 3).join(", ");
+    return labels.length > 3 ? `Add ${shown} (+${labels.length - 3} more)` : `Add ${shown}`;
+  }
+
   async function openPR(cardId, btn) {
     if (!ensureAdmin() || tfBusy) return;
+    const meta = cardMeta[cardId] || { files: latestFiles, resources: [], explanation: "", estimatedCost: "" };
+    const defaultTitle = buildDefaultPrTitle(meta.resources);
     const title = await showModal({
       title: "Open GitHub Pull Request",
       body: "Enter a short title for the Pull Request:",
       confirmText: "Create PR",
-      inputDefault: "Add generated GCP resources"
+      inputDefault: defaultTitle
     });
     if (!title) return;
+
+    const description = [
+      meta.explanation,
+      meta.estimatedCost ? `**Estimated Cost:** ${meta.estimatedCost}` : ""
+    ].filter(Boolean).join("\n\n");
 
     setTfBusy(true, btn, "Creating PR...");
     showActionOutput(cardId, "Opening GitHub PR...", "Committing files and creating Pull Request...");
@@ -562,7 +583,7 @@
       const res = await fetch("/api/pr", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Pin": adminPin },
-        body: JSON.stringify({ files: latestFiles, title, description: "Generated via GCP Infra Agent." })
+        body: JSON.stringify({ files: meta.files, title, description })
       });
       const data = await res.json();
       if (!res.ok || !data.success) {

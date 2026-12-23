@@ -145,8 +145,15 @@ async def open_pr(req: PRRequest, x_admin_pin: str | None = Header(default=None)
             "error": "Blocked by Free-Tier Policy Guardrail: "
             + "; ".join(guardrail_obj.errors),
         }
+    resources_md = "\n".join(f"- `{r}`" for r in guardrail_obj.resources_found) or "- None"
+    files_md = "\n".join(f"- `{f}`" for f in req.files.keys())
+    summary = (
+        f"{req.description.strip()}\n\n"
+        f"### Resources to Create\n{resources_md}\n\n"
+        f"### Terraform Files\n{files_md}"
+    ).strip()
     return github_client.create_pull_request(
         files=req.files,
         title=req.title,
-        description=req.description,
+        description=summary,
     )
